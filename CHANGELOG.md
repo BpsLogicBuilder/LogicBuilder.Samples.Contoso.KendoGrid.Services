@@ -1,3 +1,4 @@
+* 2026-12-16 - AB#291: Add Microsoft.Data.SqlClient and Azure extensions.
 * 2026-12-15 - AB#291: Assign database permissions to BSL service Entra ID.
 * 2026-11-16 - AB#269: Turn on Application Insights.
 * 2026-10-16 - AB#246: Fix service account name error.
