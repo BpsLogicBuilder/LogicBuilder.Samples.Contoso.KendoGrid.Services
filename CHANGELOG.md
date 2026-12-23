@@ -1,3 +1,4 @@
+* 2026-12-23 - AB#293: Canary deployment for Contoso.KendoGrid.Services.
 * 2026-12-16 - AB#291: Use managed identity client id for DB permissions.
 * 2026-12-16 - AB#291: Add Microsoft.Data.SqlClient and Azure extensions.
 * 2026-12-15 - AB#291: Assign database permissions to BSL service Entra ID.
