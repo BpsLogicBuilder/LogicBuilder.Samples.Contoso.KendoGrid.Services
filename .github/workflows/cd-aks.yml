@@ -1,8 +1,27 @@
-on: [workflow_dispatch]
+on: 
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: 'Target environment (canary or promote)'
+        required: true
+        default: 'canary'
+        type: choice
+        options:
+          - canary
+          - promote
+      canary_weight:
+        description: 'Percentage of traffic to route to canary (0-100)'
+        required: false
+        default: '50'
+      promote_tag:
+        description: 'Existing image tag to promote to stable (only used if deploy_target is promote)'
+        required: false
+        default: ''
+
 name: Deploy Services to AKS
 
 env:
-  DOTNET_VERSION: "10.0.x"
+  DOTNET_VERSION: "11.0.x"
   NODE_VERSION: "22.x"
   PROJECT_NAME: "LogicBuilder.Samples.Contoso.KendoGrid.Services"
 
@@ -138,16 +157,35 @@ jobs:
       env:
         ACR_NAME: ${{ steps.get_deployment_outputs.outputs.acr_name }}
         APP_CONFIG_ENDPOINT: ${{ steps.get_deployment_outputs.outputs.app_config_endpoint }}
-        IMAGE_TAG: "v1.0.${{ github.run_number }}"
         CONTOSO_APP_NAMESPACE: ${{ steps.get_deployment_outputs.outputs.contoso_app_namespace }}
         CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME: ${{ steps.get_deployment_outputs.outputs.contoso_kendo_grid_api_serviceaccount_name }}
+        NEW_IMAGE_TAG: "v1.0.${{ github.run_number }}"
+        DEPLOY_TARGET: ${{ github.event.inputs.deploy_target || 'canary' }}
+        CANARY_WEIGHT: ${{ github.event.inputs.canary_weight || '50' }}
+        PROMOTE_IMAGE_TAG: ${{ github.event.inputs.promote_tag }}
       run: |
-        sed -e "s|ACR_NAME|${{ env.ACR_NAME }}|g" \
-        -e "s|APP_CONFIG_ENDPOINT|${{ env.APP_CONFIG_ENDPOINT }}|g" \
-        -e "s|IMAGE_TAG|${{ env.IMAGE_TAG }}|g" \
-        -e "s|CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME|${{ env.CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME }}|g" \
-        -e "s|CONTOSO_APP_NAMESPACE|${{ env.CONTOSO_APP_NAMESPACE }}|g" \
-        infrastructure/aks/api-deployment.yaml | kubectl apply -f - -n ${{ env.CONTOSO_APP_NAMESPACE }}
+        if [ "$DEPLOY_TARGET" == "canary" ]; then
+          echo "Deploying Canary version ${{ env.NEW_IMAGE_TAG }} with weight $CANARY_WEIGHT%"
+          sed -e "s|ACR_NAME|${{ env.ACR_NAME }}|g" \
+          -e "s|APP_CONFIG_ENDPOINT|${{ env.APP_CONFIG_ENDPOINT }}|g" \
+          -e "s|CANARY_IMG_TAG|${{ env.NEW_IMAGE_TAG }}|g" \
+          -e "s|CANARY_WEIGHT|${{ env.CANARY_WEIGHT }}|g" \
+          -e "s|CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME|${{ env.CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME }}|g" \
+          -e "s|CONTOSO_APP_NAMESPACE|${{ env.CONTOSO_APP_NAMESPACE }}|g" \
+          infrastructure/aks/canary-api-deployment.yaml | kubectl apply -f - -n ${{ env.CONTOSO_APP_NAMESPACE }}
+        elif [ "$DEPLOY_TARGET" == "promote" ]; then
+          echo "Promoting $PROMOTE_TAG to Stable and resetting Canary weight to 0%"
+          sed -e "s|ACR_NAME|${{ env.ACR_NAME }}|g" \
+          -e "s|APP_CONFIG_ENDPOINT|${{ env.APP_CONFIG_ENDPOINT }}|g" \
+          -e "s|STABLE_IMG_TAG|${{ env.PROMOTE_IMAGE_TAG }}|g" \
+          -e "s|CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME|${{ env.CONTOSO_KENDO_GRID_API_SERVICEACCOUNT_NAME }}|g" \
+          -e "s|CONTOSO_APP_NAMESPACE|${{ env.CONTOSO_APP_NAMESPACE }}|g" \
+          infrastructure/aks/api-deployment.yaml | kubectl apply -f - -n ${{ env.CONTOSO_APP_NAMESPACE }}
+      
+          kubectl annotate ingress contoso-kendo-grid-api-ingress-canary \
+            nginx.ingress.kubernetes.io/canary-weight="0" \
+            --overwrite -n ${CONTOSO_APP_NAMESPACE}
+        fi
 
   deploy-bsl-service:
     name: Deploy BSL Service
@@ -219,15 +257,31 @@ jobs:
       env:
         ACR_NAME: ${{ steps.get_deployment_outputs.outputs.acr_name }}
         APP_CONFIG_ENDPOINT: ${{ steps.get_deployment_outputs.outputs.app_config_endpoint }}
-        IMAGE_TAG: "v1.0.${{ github.run_number }}"
         CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME: ${{ steps.get_deployment_outputs.outputs.contoso_kendo_grid_bsl_serviceaccount_name }}
         CONTOSO_APP_NAMESPACE: ${{ steps.get_deployment_outputs.outputs.contoso_app_namespace }}
         EXPECTED_CERTIFICATE_THUMBPRINT: ${{ steps.get_deployment_outputs.outputs.expected_certificate_thumbprint }}
+        NEW_IMAGE_TAG: "v1.0.${{ github.run_number }}"
+        DEPLOY_TARGET: ${{ github.event.inputs.deploy_target || 'canary' }}
+        CANARY_WEIGHT: ${{ github.event.inputs.canary_weight || '50' }}
+        PROMOTE_IMAGE_TAG: ${{ github.event.inputs.promote_tag }}
       run: |
-        sed -e "s|ACR_NAME|${{ env.ACR_NAME }}|g" \
-        -e "s|APP_CONFIG_ENDPOINT|${{ env.APP_CONFIG_ENDPOINT }}|g" \
-        -e "s|IMAGE_TAG|${{ env.IMAGE_TAG }}|g" \
-        -e "s|EXPECTED_CERTIFICATE_THUMBPRINT|${{ env.EXPECTED_CERTIFICATE_THUMBPRINT }}|g" \
-        -e "s|CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME|${{ env.CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME }}|g" \
-        -e "s|CONTOSO_APP_NAMESPACE|${{ env.CONTOSO_APP_NAMESPACE }}|g" \
-        infrastructure/aks/bsl-deployment.yaml | kubectl apply -f - -n ${{ env.CONTOSO_APP_NAMESPACE }}
+        if [ "$DEPLOY_TARGET" == "canary" ]; then
+          echo "Deploying Canary version ${{ env.NEW_IMAGE_TAG }} with weight $CANARY_WEIGHT%"
+          sed -e "s|ACR_NAME|${{ env.ACR_NAME }}|g" \
+          -e "s|APP_CONFIG_ENDPOINT|${{ env.APP_CONFIG_ENDPOINT }}|g" \
+          -e "s|CANARY_IMG_TAG|${{ env.NEW_IMAGE_TAG }}|g" \
+          -e "s|CANARY_WEIGHT|${{ env.CANARY_WEIGHT }}|g" \
+          -e "s|EXPECTED_CERTIFICATE_THUMBPRINT|${{ env.EXPECTED_CERTIFICATE_THUMBPRINT }}|g" \
+          -e "s|CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME|${{ env.CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME }}|g" \
+          -e "s|CONTOSO_APP_NAMESPACE|${{ env.CONTOSO_APP_NAMESPACE }}|g" \
+          infrastructure/aks/canary-bsl-deployment.yaml | kubectl apply -f - -n ${{ env.CONTOSO_APP_NAMESPACE }}
+        elif [ "$DEPLOY_TARGET" == "promote" ]; then
+          echo "Promoting $PROMOTE_TAG to Stable and resetting Canary weight to 0%"
+          sed -e "s|ACR_NAME|${{ env.ACR_NAME }}|g" \
+          -e "s|APP_CONFIG_ENDPOINT|${{ env.APP_CONFIG_ENDPOINT }}|g" \
+          -e "s|STABLE_IMG_TAG|${{ env.PROMOTE_IMAGE_TAG }}|g" \
+          -e "s|EXPECTED_CERTIFICATE_THUMBPRINT|${{ env.EXPECTED_CERTIFICATE_THUMBPRINT }}|g" \
+          -e "s|CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME|${{ env.CONTOSO_KENDO_GRID_BSL_SERVICEACCOUNT_NAME }}|g" \
+          -e "s|CONTOSO_APP_NAMESPACE|${{ env.CONTOSO_APP_NAMESPACE }}|g" \
+          infrastructure/aks/bsl-deployment.yaml | kubectl apply -f - -n ${{ env.CONTOSO_APP_NAMESPACE }}
+        fi

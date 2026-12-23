@@ -24,6 +24,8 @@
   <Folder Name="/Infra/aks/">
     <File Path="infrastructure/aks/api-deployment.yaml" />
     <File Path="infrastructure/aks/bsl-deployment.yaml" />
+    <File Path="infrastructure/aks/canary-api-deployment.yaml" />
+    <File Path="infrastructure/aks/canary-bsl-deployment.yaml" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Contoso.KendoGrid.Api.Tests/Contoso.KendoGrid.Api.Tests.csproj" />
